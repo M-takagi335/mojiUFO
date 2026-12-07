@@ -7,8 +7,9 @@ const storageKey = "mojiufo.collection.v1";
 const screens = [...document.querySelectorAll(".screen")];
 const statusText = {
   settling: "文字が落ち着くまでお待ちください",
-  sweep: "狙いを定めて「降下」",
-  edge: "端に到達しました。「降下」で挑戦",
+  ready: "「右へ」を押し続け、狙った位置で離す",
+  right: "離した位置で降下",
+  edge: "端で停止中。離すと降下",
   down: "降下中", closing: "つかみ中", lift: "上昇中",
   carry: "獲得口へ搬送中", release: "獲得口へ落下中", return: "次の挑戦を準備中",
 };
@@ -61,9 +62,9 @@ function updateStock() {
 }
 
 function updateControls(phase) {
-  const canAct = phase === "sweep" || phase === "edge";
-  byId("drop").disabled = !canAct;
-  byId("shuffle").disabled = !canAct;
+  byId("right").disabled = !["ready", "right", "edge"].includes(phase);
+  byId("drop").disabled = phase !== "ready" && phase !== "edge";
+  byId("shuffle").disabled = phase !== "ready";
   byId("machine-status").textContent = statusText[phase];
 }
 
@@ -196,6 +197,52 @@ byId("home").addEventListener("click", event => {
 document.querySelectorAll(".back").forEach(button => button.addEventListener("click", showTitle));
 byId("start").addEventListener("click", startRound);
 byId("next").addEventListener("click", startRound);
+const rightButton = byId("right");
+let rightPointer = null;
+let rightKey = null;
+
+rightButton.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || rightKey !== null) return;
+  if (!machine?.moveRight() && machine?.phase !== "edge") return;
+  rightPointer = event.pointerId;
+  rightButton.setPointerCapture(event.pointerId);
+});
+rightButton.addEventListener("pointerup", event => {
+  if (rightPointer !== event.pointerId) return;
+  rightPointer = null;
+  machine?.stopRight();
+});
+function cancelRightPointer(event) {
+  if (rightPointer !== event.pointerId) return;
+  rightPointer = null;
+  machine?.cancelRight();
+}
+rightButton.addEventListener("pointercancel", cancelRightPointer);
+rightButton.addEventListener("lostpointercapture", cancelRightPointer);
+rightButton.addEventListener("keydown", event => {
+  if (event.key !== " " && event.key !== "Enter") return;
+  event.preventDefault();
+  if (event.repeat || rightPointer !== null || rightKey !== null) return;
+  if (machine?.moveRight() || machine?.phase === "edge") rightKey = event.key;
+});
+rightButton.addEventListener("keyup", event => {
+  if (rightKey !== event.key) return;
+  event.preventDefault();
+  rightKey = null;
+  machine?.stopRight();
+});
+function cancelRightInput() {
+  rightPointer = null;
+  rightKey = null;
+  machine?.cancelRight();
+}
+rightButton.addEventListener("blur", cancelRightInput);
+window.addEventListener("blur", cancelRightInput);
+rightButton.addEventListener("click", event => {
+  if (event.detail !== 0 || rightKey !== null) return;
+  if (machine?.phase === "right") machine.stopRight();
+  else machine?.moveRight();
+});
 byId("drop").addEventListener("click", () => machine.drop());
 byId("shuffle").addEventListener("click", () => machine.scatter());
 byId("finish").addEventListener("click", openComposer);

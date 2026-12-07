@@ -18,7 +18,8 @@ class CraneMachine {
     this.onAcquire = onAcquire;
     this.onStatus = onStatus;
     this.engine = Matter.Engine.create({
-      enableSleeping: true, positionIterations: 9, velocityIterations: 7,
+      enableSleeping: true, positionIterations: 12, velocityIterations: 9,
+      constraintIterations: 4,
     });
     this.world = this.engine.world;
     this.letters = [];
@@ -44,26 +45,27 @@ class CraneMachine {
   static glyph(character) {
     if (this.glyphs.has(character)) return this.glyphs.get(character);
     const mask = document.createElement("canvas");
-    mask.width = mask.height = 64;
+    const resolution = 66;
+    mask.width = mask.height = resolution;
     const ctx = mask.getContext("2d", { willReadFrequently: true });
     ctx.font = this.font;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(character, 32, 32);
-    const pixels = ctx.getImageData(0, 0, 64, 64).data;
-    const size = 4;
+    const pixels = ctx.getImageData(0, 0, resolution, resolution).data;
+    const size = 3;
     const runs = [];
     let previous = new Map();
     // Merge vertically adjacent scanline runs. The compound preserves holes and detached strokes.
-    for (let y = 0; y < 64; y += size) {
+    for (let y = 0; y < resolution; y += size) {
       const row = new Map();
       let start = -1;
-      for (let x = 0; x <= 64; x += size) {
+      for (let x = 0; x <= resolution; x += size) {
         let ink = 0;
-        if (x < 64) {
+        if (x < resolution) {
           for (let dy = 0; dy < size; dy++) {
             for (let dx = 0; dx < size; dx++) {
-              ink += pixels[((y + dy) * 64 + x + dx) * 4 + 3];
+              ink += pixels[((y + dy) * resolution + x + dx) * 4 + 3];
             }
           }
         }
@@ -130,7 +132,7 @@ class CraneMachine {
       Matter.Sleeping.set(body, false);
       Matter.Body.setPosition(body, {
         x: 150 + (i % 10) * 67 + Math.random() * 20,
-        y: 341 - Math.floor(i / 10) * 89 + Math.random() * 30,
+        y: 365 - Math.floor(i / 10) * 78 + Math.random() * 30,
       });
       Matter.Body.setAngle(body, (Math.random() - 0.5) * 1.6);
       Matter.Body.setVelocity(body, { x: 0, y: 0 });
@@ -141,14 +143,28 @@ class CraneMachine {
   }
 
   canDrop() {
-    return this.phase === "sweep" || this.phase === "edge";
+    return ["ready", "right", "edge"].includes(this.phase);
+  }
+
+  moveRight() {
+    if (this.phase !== "ready") return false;
+    this.setPhase("right");
+    return true;
+  }
+
+  stopRight() {
+    if (this.phase === "right" || this.phase === "edge") this.drop();
+  }
+
+  cancelRight() {
+    if (this.phase === "right") this.setPhase("ready");
   }
 
   drop() {
     if (!this.canDrop()) return;
-    const bodies = this.letters.map(({ body }) => body);
-    const probe = Matter.Bodies.rectangle(this.x, 400, 62, 184);
-    const top = Matter.Query.collides(probe, bodies).reduce((highest, collision) => {
+    const strokes = this.letters.flatMap(({ body }) => body.parts.slice(1));
+    const probe = Matter.Bodies.rectangle(this.x, 327, 62, 324);
+    const top = Matter.Query.collides(probe, strokes).reduce((highest, collision) => {
       const part = collision.bodyA === probe ? collision.bodyB : collision.bodyA;
       return Math.min(highest, part.bounds.min.y);
     }, CraneMachine.floor);
@@ -188,20 +204,37 @@ class CraneMachine {
   attachContacts() {
     const tips = [this.claws[1], this.claws[3]];
     const bodies = this.letters.map(({ body }) => body);
-    const contacts = tips.map(tip => new Set(Matter.Query.collides(tip, bodies).map(collision =>
-      (collision.bodyA === tip ? collision.bodyB : collision.bodyA).parent)));
+    const contacts = tips.map(tip => new Map(Matter.Query.collides(tip, bodies).map(collision => {
+      const stroke = collision.bodyA === tip ? collision.bodyB : collision.bodyA;
+      const points = collision.supports.slice(0, collision.supportCount).filter(Boolean);
+      const contact = points.length === 2 ? Matter.Vector.mult(Matter.Vector.add(...points), 0.5)
+        : points[0] ?? stroke.position;
+      return [stroke.parent, contact];
+    })));
     for (const { body } of this.letters) {
       if (this.grips.has(body)) continue;
-      if (!contacts.some(side => side.has(body))) continue;
-      const offset = body.position.x - this.x;
-      const betweenClaws = Math.abs(offset) <= 34 &&
+      const left = contacts[0].get(body);
+      const right = contacts[1].get(body);
+      const betweenClaws = Math.abs(body.position.x - this.x) <= 34 &&
         body.bounds.min.y < this.y + 53 && body.position.y < this.y + 63;
       if (!betweenClaws) continue;
-      const grip = Matter.Constraint.create({
-        bodyB: body, pointA: { ...body.position }, length: 0,
-        stiffness: 0.58, damping: 0.12,
+      // A single hook can carry a glyph only when it is underneath its centre of mass.
+      const leftSupports = left && left.y >= body.position.y - 3 && left.x <= body.position.x + 7;
+      const rightSupports = right && right.y >= body.position.y - 3 && right.x >= body.position.x - 7;
+      if (!(left && right) && !leftSupports && !rightSupports) continue;
+      const anchors = [left, right].flatMap((point, side) => {
+        if (!point) return [];
+        const tip = tips[side];
+        const offset = Matter.Vector.rotate(Matter.Vector.sub(point, tip.position), -tip.angle);
+        return [{ tip, offset }];
       });
-      this.grips.set(body, { grip, x: offset, y: Math.min(body.position.y - this.y, 52) });
+      const contact = left && right ? Matter.Vector.mult(Matter.Vector.add(left, right), 0.5)
+        : left ?? right;
+      const grip = Matter.Constraint.create({
+        bodyB: body, pointA: { ...contact }, pointB: Matter.Vector.sub(contact, body.position),
+        length: 0, stiffness: left && right ? 0.55 : 0.32, damping: 0.2,
+      });
+      this.grips.set(body, { grip, anchors, maxStrain: left && right ? 25 : 17 });
       Matter.Sleeping.set(body, false);
       Matter.Composite.add(this.world, grip);
     }
@@ -209,10 +242,15 @@ class CraneMachine {
 
   moveGrips() {
     for (const [body, hold] of this.grips) {
-      hold.grip.pointA.x = this.x + hold.x;
-      hold.grip.pointA.y = this.y + hold.y;
-      const strain = Matter.Vector.magnitude(Matter.Vector.sub(body.position, hold.grip.pointA));
-      if (strain > 34) {
+      const points = hold.anchors.map(({ tip, offset }) =>
+        Matter.Vector.add(tip.position, Matter.Vector.rotate(offset, tip.angle)));
+      const point = points.length === 2 ? Matter.Vector.mult(Matter.Vector.add(...points), 0.5)
+        : points[0];
+      hold.grip.pointA.x = point.x;
+      hold.grip.pointA.y = point.y;
+      const anchor = Matter.Constraint.pointBWorld(hold.grip);
+      const strain = Matter.Vector.magnitude(Matter.Vector.sub(anchor, hold.grip.pointA));
+      if (strain > hold.maxStrain) {
         Matter.Composite.remove(this.world, hold.grip);
         this.grips.delete(body);
       }
@@ -234,9 +272,9 @@ class CraneMachine {
     const idleY = CraneMachine.idleY;
     switch (this.phase) {
       case "settling":
-        if (this.elapsed >= 1.15) this.setPhase("sweep");
+        if (this.elapsed >= 1.15) this.setPhase("ready");
         break;
-      case "sweep":
+      case "right":
         this.x = Math.min(CraneMachine.endX, this.x + 96 * seconds);
         if (this.x === CraneMachine.endX) this.setPhase("edge");
         break;
@@ -265,11 +303,11 @@ class CraneMachine {
         break;
       case "return":
         this.x = Math.min(CraneMachine.startX, this.x + 290 * seconds);
-        if (this.x === CraneMachine.startX) this.setPhase("sweep");
+        if (this.x === CraneMachine.startX) this.setPhase("ready");
         break;
     }
     this.updateClaws();
-    if (this.phase === "closing" && this.openness < 0.75) this.attachContacts();
+    if (this.phase === "closing" && this.openness < 0.72) this.attachContacts();
     this.moveGrips();
     Matter.Engine.update(this.engine, seconds * 1000);
     for (const letter of [...this.letters]) {
