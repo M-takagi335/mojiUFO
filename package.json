@@ -1,0 +1,24 @@
+{
+  "name": "mojiufo",
+  "version": "1.0.0",
+  "description": "文字でユーフォ―キャッチャーして、単語を作る",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && node scripts/serve.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/M-takagi335/mojiUFO.git"
+  },
+  "keywords": [],
+  "author": "",
+  "bugs": {
+    "url": "https://github.com/M-takagi335/mojiUFO/issues"
+  },
+  "homepage": "https://github.com/M-takagi335/mojiUFO#readme",
+  "dependencies": {
+    "@fontsource/noto-sans-jp": "5.3.2",
+    "matter-js": "0.20.0"
+  },
+  "private": true
+}

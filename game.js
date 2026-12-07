@@ -1,0 +1,204 @@
+"use strict";
+
+const byId = id => document.getElementById(id);
+const limit = 7;
+const kana = [..."あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん"];
+const storageKey = "mojiufo.collection.v1";
+const screens = [...document.querySelectorAll(".screen")];
+const statusText = {
+  settling: "文字が落ち着くまでお待ちください",
+  sweep: "狙いを定めて「降下」",
+  edge: "端に到達しました。「降下」で挑戦",
+  down: "降下中", closing: "つかみ中", lift: "上昇中",
+  carry: "獲得口へ搬送中", release: "獲得口へ落下中", return: "次の挑戦を準備中",
+};
+let collection = readCollection();
+let stock = [];
+let machine = null;
+let selected = null;
+let dragged = null;
+let starting = false;
+
+function readCollection() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+    return Array.isArray(entries) ? entries.filter(entry => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function show(id) {
+  screens.forEach(screen => { screen.hidden = screen.id !== id; });
+  const target = byId(id).querySelector("h2, #start, #drop");
+  if (target && !target.disabled) target.focus();
+}
+
+function showTitle() {
+  machine?.stop();
+  machine = null;
+  byId("title-total").textContent = collection.length;
+  show("title");
+}
+
+function randomLetters() {
+  const pool = [...kana];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, 24);
+}
+
+function updateStock() {
+  byId("stock-count").textContent = stock.length + " / " + limit;
+  byId("stock").replaceChildren(...Array.from({ length: limit }, (_, index) => {
+    const tile = document.createElement("li");
+    tile.className = stock[index] ? "tile filled" : "tile";
+    tile.textContent = stock[index] ?? "";
+    return tile;
+  }));
+}
+
+function updateControls(phase) {
+  const canAct = phase === "sweep" || phase === "edge";
+  byId("drop").disabled = !canAct;
+  byId("shuffle").disabled = !canAct;
+  byId("machine-status").textContent = statusText[phase];
+}
+
+function acquire(character) {
+  if (stock.length === limit) return false;
+  stock.push(character);
+  updateStock();
+  if (stock.length === limit) openComposer();
+  return true;
+}
+
+const fontReady = document.fonts.load(CraneMachine.font, kana.join(""));
+async function startRound() {
+  if (starting) return;
+  starting = true;
+  try {
+    const fonts = await fontReady;
+    if (!fonts.length) throw new Error("Hiragana font unavailable");
+    machine?.stop();
+    stock = [];
+    selected = null;
+    dragged = null;
+    updateStock();
+    machine = new CraneMachine(byId("board"), acquire, updateControls);
+    machine.start(randomLetters());
+    show("play");
+  } catch (error) {
+    console.error(error);
+    byId("load-error").hidden = false;
+    show("title");
+  } finally {
+    starting = false;
+  }
+}
+
+function openComposer() {
+  machine.stop();
+  selected = null;
+  dragged = null;
+  renderLetters();
+  show("compose");
+}
+
+function swap(from, to) {
+  [stock[from], stock[to]] = [stock[to], stock[from]];
+  selected = null;
+  renderLetters(to);
+}
+
+function renderLetters(focusIndex) {
+  byId("arrange-help").textContent = stock.length > 1
+    ? "文字をドラッグするか、2枚を順に選んで入れ替えられます。"
+    : stock.length ? "集めた文字を完成できます。" : "獲得した文字はありません。";
+  const items = stock.map((character, index) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.className = "tile filled";
+    button.textContent = character;
+    button.draggable = stock.length > 1;
+    button.setAttribute("aria-label", (index + 1) + "番目の文字 " + character);
+    button.setAttribute("aria-pressed", selected === index);
+    button.addEventListener("click", () => {
+      if (selected !== null && selected !== index) {
+        swap(selected, index);
+      } else {
+        selected = selected === index ? null : index;
+        renderLetters(index);
+      }
+    });
+    button.addEventListener("dragstart", event => {
+      dragged = index;
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", character);
+    });
+    button.addEventListener("dragover", event => {
+      if (dragged === null || dragged === index) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      button.classList.add("drag-over");
+    });
+    button.addEventListener("dragleave", () => button.classList.remove("drag-over"));
+    button.addEventListener("drop", event => {
+      event.preventDefault();
+      if (dragged !== null) swap(dragged, index);
+      dragged = null;
+    });
+    button.addEventListener("dragend", () => {
+      dragged = null;
+      document.querySelector("#letters .drag-over")?.classList.remove("drag-over");
+    });
+    item.append(button);
+    return item;
+  });
+  byId("letters").replaceChildren(...items);
+  items[focusIndex]?.firstElementChild.focus();
+}
+
+function completeWord() {
+  if (byId("compose").hidden) return;
+  const word = stock.join("");
+  collection.push(word);
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(collection));
+    byId("save-status").textContent = "ことばコレクションに保存しました";
+  } catch {
+    byId("save-status").textContent = "ブラウザに保存できませんでした。このページを開いている間は確認できます。";
+  }
+  byId("word").textContent = word || "（文字なし）";
+  machine = null;
+  stock = [];
+  updateStock();
+  byId("letters").replaceChildren();
+  show("result");
+}
+
+function openCollection() {
+  byId("collection-total").textContent = collection.length;
+  byId("entries").replaceChildren(...[...collection].reverse().map(word => {
+    const entry = document.createElement("li");
+    entry.textContent = word || "（文字なし）";
+    return entry;
+  }));
+  show("collection");
+}
+
+byId("home").addEventListener("click", event => {
+  event.preventDefault();
+  showTitle();
+});
+document.querySelectorAll(".back").forEach(button => button.addEventListener("click", showTitle));
+byId("start").addEventListener("click", startRound);
+byId("next").addEventListener("click", startRound);
+byId("drop").addEventListener("click", () => machine.drop());
+byId("shuffle").addEventListener("click", () => machine.scatter());
+byId("finish").addEventListener("click", openComposer);
+byId("complete").addEventListener("click", completeWord);
+byId("open-collection").addEventListener("click", openCollection);
+byId("title-total").textContent = collection.length;

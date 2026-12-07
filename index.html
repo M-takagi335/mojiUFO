@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14142a">
+  <title>文字のUFOキャッチャー</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./vendor/matter.min.js"></script>
+  <script defer src="./machine.js"></script>
+  <script defer src="./game.js"></script>
+</head>
+<body>
+  <main>
+    <header><a id="home" href="./">文字のUFOキャッチャー</a></header>
+    <section id="title" class="screen">
+      <div class="marquee" aria-hidden="true"><span>こ</span><span>と</span><span>ば</span></div>
+      <h1>文字の<span>UFO</span><wbr>キャッチャー</h1>
+      <div class="actions">
+        <button id="start" class="primary">ゲームスタート</button>
+        <button id="open-collection">ことばコレクション</button>
+      </div>
+      <p class="muted">作ったことば <strong id="title-total">0</strong> 件</p>
+      <p id="load-error" role="alert" hidden>ゲームの読み込みに失敗しました。ページを再読み込みしてください。</p>
+    </section>
+
+    <section id="play" class="screen" hidden>
+      <div class="cabinet">
+        <canvas id="board" width="800" height="530" aria-label="ひらがなのクレーンゲーム盤面"></canvas>
+        <div class="control">
+          <button id="drop" class="primary">↓ 降下</button>
+          <button id="shuffle">配置シャッフル</button>
+          <p id="machine-status" role="status"></p>
+        </div>
+      </div>
+      <div class="stock-panel">
+        <div>
+          <div class="stock-heading">ストック <span id="stock-count">0 / 7</span></div>
+          <ol id="stock" class="tiles" aria-label="文字ストック"></ol>
+        </div>
+        <button id="finish">終了</button>
+      </div>
+    </section>
+
+    <section id="compose" class="screen card" hidden>
+      <h2 tabindex="-1">ことばを作る</h2>
+      <p id="arrange-help" class="muted">文字をドラッグするか、2枚を順に選んで入れ替えられます。</p>
+      <ol id="letters" class="tiles" aria-label="完成させる文字の並び"></ol>
+      <button id="complete" class="primary">完成！</button>
+    </section>
+
+    <section id="result" class="screen card" hidden>
+      <h2 tabindex="-1">完成！</h2>
+      <p id="word" class="word"></p>
+      <p id="save-status" role="status"></p>
+      <div class="actions">
+        <button id="next" class="primary">次のラウンド</button>
+        <button class="back">タイトルへ戻る</button>
+      </div>
+    </section>
+
+    <section id="collection" class="screen card" hidden>
+      <h2 tabindex="-1">ことばコレクション</h2>
+      <p class="muted">累計 <strong id="collection-total">0</strong> 件</p>
+      <ol id="entries"></ol>
+      <button class="back">タイトルへ戻る</button>
+    </section>
+  </main>
+</body>
+</html>
