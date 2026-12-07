@@ -178,7 +178,7 @@ class CraneMachine {
   }
 
   createClaw(side, collisionGroup) {
-    const points = [{ x: 0, y: 0 }, { x: side * 14, y: 28 }, { x: side * -11, y: 51 }];
+    const points = [{ x: 0, y: 0 }, { x: side * 14, y: 38 }, { x: side * -11, y: 51 }];
     const parts = points.slice(1).map((end, index) => {
       const start = points[index];
       const dx = end.x - start.x;
@@ -205,10 +205,10 @@ class CraneMachine {
     for (const { side, body, origin, motors, points } of this.claws) {
       // At the wider chute the pivots separate, leaving a clear gap from hinge to tip.
       const hinge = {
-        x: this.x + side * (16 + 5 * this.releaseSpread),
+        x: this.x + side * (16 + 2 * this.releaseSpread),
         y: this.y + 6,
       };
-      const angle = -side * (this.openness * 0.63 + this.releaseSpread * 0.33);
+      const angle = -side * (this.openness * 0.63 + this.releaseSpread * 0.57);
       const target = point => Matter.Vector.add(hinge, Matter.Vector.rotate(point, angle));
       motors[0].pointA = hinge;
       motors[1].pointA = target(points[2]);
@@ -240,10 +240,14 @@ class CraneMachine {
         this.openness = Math.max(0, 1 - this.elapsed / 0.56);
         if (this.elapsed >= 0.69) this.setPhase("lift");
         break;
-      case "lift":
-        this.y = Math.max(idleY, this.y - 132 * seconds);
+      case "lift": {
+        const distance = this.y - idleY;
+        const acceleration = 270;
+        const speed = Math.min(132, acceleration * this.elapsed, Math.sqrt(2 * acceleration * distance));
+        this.y -= Math.min(distance, speed * seconds);
         if (this.y === idleY) this.setPhase("carry");
         break;
+      }
       case "carry": {
         const distance = this.x - CraneMachine.chuteCenter;
         const speed = Math.min(194, 450 * this.elapsed, Math.sqrt(2 * 450 * distance));
@@ -252,10 +256,11 @@ class CraneMachine {
         break;
       }
       case "release": {
-        this.y = idleY + 85 * Math.min(1, this.elapsed / 0.62);
-        this.openness = Math.min(1, Math.max(0, (this.elapsed - 0.67) / 0.58));
+        const depositY = CraneMachine.chuteLip + 75;
+        this.y = idleY + (depositY - idleY) * Math.min(1, this.elapsed / 1.02);
+        this.openness = Math.min(1, Math.max(0, (this.elapsed - 1.05) / 0.58));
         this.releaseSpread = Math.max(0, (this.openness - 0.55) / 0.45);
-        if (this.elapsed > 2.15) this.setPhase("return");
+        if (this.elapsed > 2.4) this.setPhase("return");
         break;
       }
       case "return":
@@ -280,8 +285,9 @@ class CraneMachine {
           Math.abs(body.position.x - this.x) < 55) {
         letter.delivered = true;
       }
-      if (letter.delivered && body.position.x < CraneMachine.chute - 8 &&
-          body.bounds.max.y >= CraneMachine.floor - 12) {
+      // Register the glyph once its entire outline has crossed the opening.
+      if (letter.delivered && body.bounds.max.x <= CraneMachine.chute - 5 &&
+          body.bounds.min.y >= CraneMachine.chuteLip + 6) {
         if (!this.onAcquire(letter.character)) return;
         Matter.Composite.remove(this.world, body);
         this.letters.splice(index, 1);
