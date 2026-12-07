@@ -79,13 +79,29 @@ function acquire(character) {
   return true;
 }
 
-const fontReady = document.fonts.load(CraneMachine.font, kana.join(""));
+async function prepareGlyphs() {
+  try {
+    const fonts = await document.fonts.load(CraneMachine.font, kana.join(""));
+    if (fonts.length) return;
+  } catch (error) {
+    console.warn("Could not load the bundled hiragana font", error);
+  }
+  CraneMachine.font = "900 54px sans-serif";
+  CraneMachine.glyphs.clear();
+  if (JSON.stringify(CraneMachine.glyph("あ")) === JSON.stringify(CraneMachine.glyph("い")) ||
+      !kana.every(character => CraneMachine.glyph(character).length > 1)) {
+    CraneMachine.font = "900 54px Hiragana";
+    CraneMachine.glyphs.clear();
+    throw new Error("No usable hiragana font");
+  }
+}
+
 async function startRound() {
   if (starting) return;
   starting = true;
   try {
-    const fonts = await fontReady;
-    if (!fonts.length) throw new Error("Hiragana font unavailable");
+    await prepareGlyphs();
+    byId("load-error").hidden = true;
     machine?.stop();
     stock = [];
     selected = null;
