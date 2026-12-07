@@ -4,9 +4,10 @@ class CraneMachine {
   static width = 800;
   static height = 530;
   static floor = 489;
-  static chute = 103;
-  static chuteLip = 259;
-  static startX = 151;
+  static chute = 132;
+  static chuteLip = 200;
+  static chuteCenter = 65;
+  static startX = 176;
   static endX = 751;
   static idleY = 94;
   static palette = ["#ffb3c7", "#ffcf83", "#aaeadd", "#c9b6ff", "#f4f39a", "#a6d4ff"];
@@ -27,6 +28,7 @@ class CraneMachine {
     this.x = CraneMachine.startX;
     this.y = CraneMachine.idleY;
     this.openness = 1;
+    this.releaseSpread = 0;
     this.elapsed = 0;
     this.frame = this.frame.bind(this);
     const wall = (x, y, w, h) => Matter.Bodies.rectangle(x, y, w, h, {
@@ -123,6 +125,7 @@ class CraneMachine {
     this.x = CraneMachine.startX;
     this.y = CraneMachine.idleY;
     this.openness = 1;
+    this.releaseSpread = 0;
     const order = [...this.letters];
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -133,7 +136,7 @@ class CraneMachine {
       letter.delivered = false;
       Matter.Sleeping.set(body, false);
       Matter.Body.setPosition(body, {
-        x: 150 + (i % 10) * 67 + Math.random() * 20,
+        x: 179 + (i % 10) * 64 + Math.random() * 18,
         y: 365 - Math.floor(i / 10) * 78 + Math.random() * 30,
       });
       Matter.Body.setAngle(body, (Math.random() - 0.5) * 1.6);
@@ -200,8 +203,12 @@ class CraneMachine {
 
   updateClaws(reset = false) {
     for (const { side, body, origin, motors, points } of this.claws) {
-      const hinge = { x: this.x + side * 16, y: this.y + 6 };
-      const angle = -side * this.openness * 0.63;
+      // At the wider chute the pivots separate, leaving a clear gap from hinge to tip.
+      const hinge = {
+        x: this.x + side * (16 + 5 * this.releaseSpread),
+        y: this.y + 6,
+      };
+      const angle = -side * (this.openness * 0.63 + this.releaseSpread * 0.33);
       const target = point => Matter.Vector.add(hinge, Matter.Vector.rotate(point, angle));
       motors[0].pointA = hinge;
       motors[1].pointA = target(points[2]);
@@ -237,17 +244,29 @@ class CraneMachine {
         this.y = Math.max(idleY, this.y - 132 * seconds);
         if (this.y === idleY) this.setPhase("carry");
         break;
-      case "carry":
-        this.x = Math.max(50, this.x - 194 * seconds);
-        if (this.x === 50) this.setPhase("release");
+      case "carry": {
+        const distance = this.x - CraneMachine.chuteCenter;
+        const speed = Math.min(194, 450 * this.elapsed, Math.sqrt(2 * 450 * distance));
+        this.x -= Math.min(distance, speed * seconds);
+        if (this.x === CraneMachine.chuteCenter) this.setPhase("release");
         break;
-      case "release":
-        this.openness = Math.min(1, this.elapsed * 4);
-        if (this.elapsed > 1.45) this.setPhase("return");
+      }
+      case "release": {
+        this.y = idleY + 85 * Math.min(1, this.elapsed / 0.62);
+        this.openness = Math.min(1, Math.max(0, (this.elapsed - 0.67) / 0.58));
+        this.releaseSpread = Math.max(0, (this.openness - 0.55) / 0.45);
+        if (this.elapsed > 2.15) this.setPhase("return");
         break;
+      }
       case "return":
-        this.x = Math.min(CraneMachine.startX, this.x + 290 * seconds);
-        if (this.x === CraneMachine.startX) this.setPhase("ready");
+        this.y = Math.max(idleY, this.y - 210 * seconds);
+        this.releaseSpread = Math.max(0, 1 - this.elapsed / 0.3);
+        if (this.y === idleY) this.x = Math.min(CraneMachine.startX, this.x + 290 * seconds);
+        if (this.x === CraneMachine.startX) {
+          const chuteBusy = this.letters.some(({ delivered, body }) =>
+            delivered && body.position.x < CraneMachine.chute - 8);
+          if (!chuteBusy || this.elapsed > 1.6) this.setPhase("ready");
+        }
         break;
     }
     this.updateClaws();
@@ -309,8 +328,8 @@ class CraneMachine {
     ctx.fillStyle = "#95f5da";
     ctx.font = "bold 19px system-ui";
     ctx.textAlign = "center";
-    ctx.fillText("獲得口", 49, floor + 26);
-    ctx.fillText("↓", 49, 403);
+    ctx.fillText("獲得口", CraneMachine.chuteCenter, floor + 26);
+    ctx.fillText("↓", CraneMachine.chuteCenter, 403);
 
     if (this.canDrop()) {
       ctx.strokeStyle = "#f6f58e60";
