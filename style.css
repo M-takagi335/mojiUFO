@@ -78,7 +78,10 @@ canvas { width: 100%; height: auto; display: block; background: #181932; }
   text-align: center; padding: clamp(24px, 6vw, 60px) 16px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 22px;
 }
-#letters { justify-content: center; margin: 25px 0; }
+.tile-label { margin: 16px 0 8px; font-weight: 750; }
+#letters, #available-letters { justify-content: center; min-height: 40px; margin-bottom: 16px; }
+.dictionary-credit { font-size: .8rem; }
+.dictionary-credit a { color: inherit; }
 .word { overflow-wrap: anywhere; font-size: clamp(2rem, 8vw, 4.5rem); color: var(--accent); }
 #entries { list-style-position: inside; padding: 0; margin: 20px auto; max-width: 34rem; }
 #entries li { margin: 8px 0; padding: 10px; border-radius: 8px; background: #19172c; overflow-wrap: anywhere; }

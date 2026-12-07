@@ -9,6 +9,7 @@ const files = {
   "style.css": "style.css",
   "game.js": "game.js",
   "machine.js": "machine.js",
+  "data/jmdict-readings.txt": "jmdict-readings.txt",
   "node_modules/matter-js/build/matter.min.js": "vendor/matter.min.js",
   "node_modules/matter-js/LICENSE": "vendor/matter-LICENSE.txt",
   "node_modules/@fontsource/noto-sans-jp/files/noto-sans-jp-119-900-normal.woff2": "vendor/hiragana.woff2",

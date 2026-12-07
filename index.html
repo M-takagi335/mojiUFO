@@ -45,14 +45,23 @@
 
     <section id="compose" class="screen card" hidden>
       <h2 tabindex="-1">ことばを作る</h2>
-      <p id="arrange-help" class="muted">文字をドラッグするか、2枚を順に選んで入れ替えられます。</p>
+      <p id="arrange-help" class="muted">使いたい文字を選んでください。</p>
+      <p class="tile-label">獲得した文字</p>
+      <ol id="available-letters" class="tiles" aria-label="使える文字"></ol>
+      <p class="tile-label">ことばに使う文字</p>
       <ol id="letters" class="tiles" aria-label="完成させる文字の並び"></ol>
+      <button id="unpick">選択中の文字を戻す</button>
       <button id="complete" class="primary">完成！</button>
     </section>
 
     <section id="result" class="screen card" hidden>
       <h2 tabindex="-1">完成！</h2>
       <p id="word" class="word"></p>
+      <p id="dictionary-status" role="status"></p>
+      <p class="muted dictionary-credit">辞書データ © Jim Breen・EDRDG
+        <a href="https://www.edrdg.org/dokuwiki/doku.php?id=wiki_index.php_jmdict-edict_dictionary_project">JMdict</a>
+        <a href="https://www.edrdg.org/edrdg/licence.html">CC BY-SA 4.0</a>
+      </p>
       <p id="save-status" role="status"></p>
       <div class="actions">
         <button id="next" class="primary">次のラウンド</button>

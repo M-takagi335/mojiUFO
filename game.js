@@ -15,6 +15,10 @@ const statusText = {
 };
 let collection = readCollection();
 let stock = [];
+let available = [];
+let wordLetters = [];
+let dictionary;
+let lookupRequest = 0;
 let machine = null;
 let selected = null;
 let dragged = null;
@@ -102,6 +106,8 @@ async function startRound() {
 
 function openComposer() {
   machine.stop();
+  available = [...stock];
+  wordLetters = [];
   selected = null;
   dragged = null;
   renderLetters();
@@ -109,21 +115,41 @@ function openComposer() {
 }
 
 function swap(from, to) {
-  [stock[from], stock[to]] = [stock[to], stock[from]];
+  [wordLetters[from], wordLetters[to]] = [wordLetters[to], wordLetters[from]];
   selected = null;
   renderLetters(to);
 }
 
 function renderLetters(focusIndex) {
-  byId("arrange-help").textContent = stock.length > 1
-    ? "文字をドラッグするか、2枚を順に選んで入れ替えられます。"
-    : stock.length ? "集めた文字を完成できます。" : "獲得した文字はありません。";
-  const items = stock.map((character, index) => {
+  byId("arrange-help").textContent = stock.length
+    ? "使いたい文字を選びます。選んだ文字はドラッグするか、2枚を順に選んで入れ替えられます。"
+    : "獲得した文字はありません。";
+  const pool = available.map((character, index) => {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.className = "tile filled";
     button.textContent = character;
-    button.draggable = stock.length > 1;
+    button.setAttribute("aria-label", character + "をことばに加える");
+    button.addEventListener("click", () => {
+      wordLetters.push(available.splice(index, 1)[0]);
+      selected = null;
+      renderLetters();
+      const next = byId("available-letters").children[index]?.firstElementChild ??
+        byId("available-letters").lastElementChild?.firstElementChild ?? byId("complete");
+      next.focus();
+    });
+    item.append(button);
+    return item;
+  });
+  byId("available-letters").replaceChildren(...pool);
+  byId("unpick").disabled = selected === null;
+  byId("complete").disabled = wordLetters.length === 0;
+  const items = wordLetters.map((character, index) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.className = "tile filled";
+    button.textContent = character;
+    button.draggable = wordLetters.length > 1;
     button.setAttribute("aria-label", (index + 1) + "番目の文字 " + character);
     button.setAttribute("aria-pressed", selected === index);
     button.addEventListener("click", () => {
@@ -162,9 +188,30 @@ function renderLetters(focusIndex) {
   items[focusIndex]?.firstElementChild.focus();
 }
 
+async function checkDictionary(word) {
+  const request = ++lookupRequest;
+  const status = byId("dictionary-status");
+  status.textContent = "辞書を確認中…";
+  try {
+    dictionary ??= fetch("./jmdict-readings.txt").then(async response => {
+      if (!response.ok) throw new Error("JMdict unavailable");
+      const data = await response.text();
+      if (!data.startsWith("# JMdict ")) throw new Error("Unexpected dictionary format");
+      return new Set(data.trimEnd().split(/\r?\n/).slice(1));
+    });
+    const readings = await dictionary;
+    if (request === lookupRequest) status.textContent = readings.has(word)
+      ? "JMdictにこの読みがあります。"
+      : "JMdictにこの読みは見つかりませんでした。";
+  } catch {
+    dictionary = undefined;
+    if (request === lookupRequest) status.textContent = "辞書を読み込めなかったため、確認できませんでした。";
+  }
+}
+
 function completeWord() {
-  if (byId("compose").hidden) return;
-  const word = stock.join("");
+  if (byId("compose").hidden || wordLetters.length === 0) return;
+  const word = wordLetters.join("");
   collection.push(word);
   try {
     localStorage.setItem(storageKey, JSON.stringify(collection));
@@ -172,7 +219,8 @@ function completeWord() {
   } catch {
     byId("save-status").textContent = "ブラウザに保存できませんでした。このページを開いている間は確認できます。";
   }
-  byId("word").textContent = word || "（文字なし）";
+  byId("word").textContent = word;
+  checkDictionary(word);
   machine = null;
   stock = [];
   updateStock();
@@ -246,6 +294,13 @@ rightButton.addEventListener("click", event => {
 byId("drop").addEventListener("click", () => machine.drop());
 byId("shuffle").addEventListener("click", () => machine.scatter());
 byId("finish").addEventListener("click", openComposer);
+byId("unpick").addEventListener("click", () => {
+  if (selected === null) return;
+  available.push(wordLetters.splice(selected, 1)[0]);
+  selected = null;
+  renderLetters();
+  byId("available-letters").lastElementChild?.firstElementChild.focus();
+});
 byId("complete").addEventListener("click", completeWord);
 byId("open-collection").addEventListener("click", openCollection);
 byId("title-total").textContent = collection.length;

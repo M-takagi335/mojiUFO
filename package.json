@@ -4,7 +4,8 @@
   "description": "文字でユーフォ―キャッチャーして、単語を作る",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "npm run build && node scripts/serve.mjs"
+    "start": "npm run build && node scripts/serve.mjs",
+    "dictionary:update": "node scripts/update-dictionary.mjs"
   },
   "repository": {
     "type": "git",

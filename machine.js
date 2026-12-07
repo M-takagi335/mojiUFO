@@ -5,6 +5,7 @@ class CraneMachine {
   static height = 530;
   static floor = 489;
   static chute = 103;
+  static chuteLip = 259;
   static startX = 151;
   static endX = 751;
   static idleY = 94;
@@ -23,7 +24,6 @@ class CraneMachine {
     });
     this.world = this.engine.world;
     this.letters = [];
-    this.grips = new Map();
     this.x = CraneMachine.startX;
     this.y = CraneMachine.idleY;
     this.openness = 1;
@@ -32,13 +32,15 @@ class CraneMachine {
     const wall = (x, y, w, h) => Matter.Bodies.rectangle(x, y, w, h, {
       isStatic: true, friction: 0.55, restitution: 0,
     });
-    this.claws = Array.from({ length: 4 }, () => wall(-200, -200, 40, 9));
+    const clawGroup = Matter.Body.nextGroup(true);
+    this.claws = [-1, 1].map(side => this.createClaw(side, clawGroup));
     Matter.Composite.add(this.world, [
       wall(400, CraneMachine.floor + 18, 840, 36),
       wall(-13, 240, 26, 600), wall(813, 240, 26, 600),
       wall(400, -232, 840, 20),
-      wall(CraneMachine.chute, 374, 12, 230),
-      ...this.claws,
+      wall(CraneMachine.chute, (CraneMachine.chuteLip + CraneMachine.floor) / 2,
+        12, CraneMachine.floor - CraneMachine.chuteLip),
+      ...this.claws.flatMap(({ body, motors }) => [body, ...motors]),
     ]);
   }
 
@@ -53,7 +55,7 @@ class CraneMachine {
     ctx.textBaseline = "middle";
     ctx.fillText(character, 32, 32);
     const pixels = ctx.getImageData(0, 0, resolution, resolution).data;
-    const size = 3;
+    const size = 2;
     const runs = [];
     let previous = new Map();
     // Merge vertically adjacent scanline runs. The compound preserves holes and detached strokes.
@@ -91,12 +93,12 @@ class CraneMachine {
       const parts = CraneMachine.glyph(character).map(({ x, y, w, h }) =>
         Matter.Bodies.rectangle(x + w / 2, y + h / 2, w, h));
       const body = Matter.Body.create({
-        parts, friction: 0.36, frictionStatic: 0.5, frictionAir: 0.014,
+        parts, friction: 0.55, frictionStatic: 0.75, frictionAir: 0.014,
         restitution: 0.06, sleepThreshold: 38,
       });
       return {
         character, body, color: CraneMachine.palette[i % CraneMachine.palette.length],
-        origin: { ...body.position }, delivered: false,
+        origin: { ...body.position }, shape: CraneMachine.glyph(character), delivered: false,
       };
     });
     Matter.Composite.add(this.world, this.letters.map(({ body }) => body));
@@ -138,7 +140,7 @@ class CraneMachine {
       Matter.Body.setVelocity(body, { x: 0, y: 0 });
       Matter.Body.setAngularVelocity(body, 0);
     });
-    this.updateClaws(false);
+    this.updateClaws(true);
     this.setPhase("settling");
   }
 
@@ -172,99 +174,44 @@ class CraneMachine {
     this.setPhase("down");
   }
 
-  clawPoints(sign) {
-    return [
-      { x: this.x + sign * 16, y: this.y + 6 },
-      { x: this.x + sign * (24 + 22 * this.openness), y: this.y + 34 },
-      { x: this.x + sign * (5 + 34 * this.openness), y: this.y + 60 },
-    ];
-  }
-
-  updateClaws(velocity = true) {
-    this.points = [-1, 1].map(sign => this.clawPoints(sign));
-    this.points.forEach((points, side) => {
-      points.slice(1).forEach((end, i) => {
-        const start = points[i];
-        const part = this.claws[side * 2 + i];
-        const dx = end.x - start.x;
-        const dy = end.y - start.y;
-        const length = Math.hypot(dx, dy);
-        const angle = Math.atan2(dy, dx);
-        Matter.Body.setAngle(part, 0);
-        Matter.Body.scale(part, length / (part.segmentLength ?? 40), 1);
-        part.segmentLength = length;
-        Matter.Body.setAngle(part, angle);
-        Matter.Body.setPosition(part, {
-          x: (start.x + end.x) / 2, y: (start.y + end.y) / 2,
-        }, velocity);
-      });
+  createClaw(side, collisionGroup) {
+    const points = [{ x: 0, y: 0 }, { x: side * 14, y: 28 }, { x: side * -11, y: 51 }];
+    const parts = points.slice(1).map((end, index) => {
+      const start = points[index];
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      return Matter.Bodies.rectangle((start.x + end.x) / 2, (start.y + end.y) / 2,
+        Math.hypot(dx, dy) + 5, 10, {
+          angle: Math.atan2(dy, dx), chamfer: { radius: 3 },
+        });
     });
+    const body = Matter.Body.create({
+      parts, friction: 0.95, frictionStatic: 1.4, frictionAir: 0.12,
+      density: 0.008, sleepThreshold: Infinity, collisionFilter: { group: collisionGroup },
+    });
+    const origin = { ...body.position };
+    // Both actuators drive the jaw only. Letters interact with it through contacts.
+    const motors = [points[0], points[2]].map((point, index) => Matter.Constraint.create({
+      pointA: { ...point }, bodyB: body, pointB: Matter.Vector.sub(point, origin),
+      length: 0, stiffness: index === 0 ? 0.83 : 0.55, damping: 0.16,
+    }));
+    return { side, body, origin, motors, points };
   }
 
-  attachContacts() {
-    const tips = [this.claws[1], this.claws[3]];
-    const bodies = this.letters.map(({ body }) => body);
-    const contacts = tips.map(tip => new Map(Matter.Query.collides(tip, bodies).map(collision => {
-      const stroke = collision.bodyA === tip ? collision.bodyB : collision.bodyA;
-      const points = collision.supports.slice(0, collision.supportCount).filter(Boolean);
-      const contact = points.length === 2 ? Matter.Vector.mult(Matter.Vector.add(...points), 0.5)
-        : points[0] ?? stroke.position;
-      return [stroke.parent, contact];
-    })));
-    for (const { body } of this.letters) {
-      if (this.grips.has(body)) continue;
-      const left = contacts[0].get(body);
-      const right = contacts[1].get(body);
-      const betweenClaws = Math.abs(body.position.x - this.x) <= 34 &&
-        body.bounds.min.y < this.y + 53 && body.position.y < this.y + 63;
-      if (!betweenClaws) continue;
-      // A single hook can carry a glyph only when it is underneath its centre of mass.
-      const leftSupports = left && left.y >= body.position.y - 3 && left.x <= body.position.x + 7;
-      const rightSupports = right && right.y >= body.position.y - 3 && right.x >= body.position.x - 7;
-      if (!(left && right) && !leftSupports && !rightSupports) continue;
-      const anchors = [left, right].flatMap((point, side) => {
-        if (!point) return [];
-        const tip = tips[side];
-        const offset = Matter.Vector.rotate(Matter.Vector.sub(point, tip.position), -tip.angle);
-        return [{ tip, offset }];
-      });
-      const contact = left && right ? Matter.Vector.mult(Matter.Vector.add(left, right), 0.5)
-        : left ?? right;
-      const grip = Matter.Constraint.create({
-        bodyB: body, pointA: { ...contact }, pointB: Matter.Vector.sub(contact, body.position),
-        length: 0, stiffness: left && right ? 0.55 : 0.32, damping: 0.2,
-      });
-      this.grips.set(body, { grip, anchors, maxStrain: left && right ? 25 : 17 });
-      Matter.Sleeping.set(body, false);
-      Matter.Composite.add(this.world, grip);
-    }
-  }
-
-  moveGrips() {
-    for (const [body, hold] of this.grips) {
-      const points = hold.anchors.map(({ tip, offset }) =>
-        Matter.Vector.add(tip.position, Matter.Vector.rotate(offset, tip.angle)));
-      const point = points.length === 2 ? Matter.Vector.mult(Matter.Vector.add(...points), 0.5)
-        : points[0];
-      hold.grip.pointA.x = point.x;
-      hold.grip.pointA.y = point.y;
-      const anchor = Matter.Constraint.pointBWorld(hold.grip);
-      const strain = Matter.Vector.magnitude(Matter.Vector.sub(anchor, hold.grip.pointA));
-      if (strain > hold.maxStrain) {
-        Matter.Composite.remove(this.world, hold.grip);
-        this.grips.delete(body);
+  updateClaws(reset = false) {
+    for (const { side, body, origin, motors, points } of this.claws) {
+      const hinge = { x: this.x + side * 16, y: this.y + 6 };
+      const angle = -side * this.openness * 0.63;
+      const target = point => Matter.Vector.add(hinge, Matter.Vector.rotate(point, angle));
+      motors[0].pointA = hinge;
+      motors[1].pointA = target(points[2]);
+      if (reset) {
+        Matter.Body.setAngle(body, angle);
+        Matter.Body.setPosition(body, target(origin));
+        Matter.Body.setVelocity(body, { x: 0, y: 0 });
+        Matter.Body.setAngularVelocity(body, 0);
       }
     }
-  }
-
-  release() {
-    for (const letter of this.letters) {
-      const hold = this.grips.get(letter.body);
-      if (!hold) continue;
-      Matter.Composite.remove(this.world, hold.grip);
-      letter.delivered = true;
-    }
-    this.grips.clear();
   }
 
   step(seconds) {
@@ -283,19 +230,16 @@ class CraneMachine {
         if (this.y === this.depth) this.setPhase("closing");
         break;
       case "closing":
-        this.openness = Math.max(0, 1 - this.elapsed / 0.36);
-        if (this.elapsed >= 0.48) this.setPhase("lift");
+        this.openness = Math.max(0, 1 - this.elapsed / 0.56);
+        if (this.elapsed >= 0.69) this.setPhase("lift");
         break;
       case "lift":
-        this.y = Math.max(idleY, this.y - 255 * seconds);
+        this.y = Math.max(idleY, this.y - 132 * seconds);
         if (this.y === idleY) this.setPhase("carry");
         break;
       case "carry":
-        this.x = Math.max(50, this.x - 385 * seconds);
-        if (this.x === 50) {
-          this.release();
-          this.setPhase("release");
-        }
+        this.x = Math.max(50, this.x - 194 * seconds);
+        if (this.x === 50) this.setPhase("release");
         break;
       case "release":
         this.openness = Math.min(1, this.elapsed * 4);
@@ -307,16 +251,21 @@ class CraneMachine {
         break;
     }
     this.updateClaws();
-    if (this.phase === "closing" && this.openness < 0.72) this.attachContacts();
-    this.moveGrips();
     Matter.Engine.update(this.engine, seconds * 1000);
-    for (const letter of [...this.letters]) {
+    for (let index = this.letters.length - 1; index >= 0; index--) {
+      const letter = this.letters[index];
       const { body } = letter;
+      // Only a letter carried over the divider during a transfer can enter the chute.
+      if ((this.phase === "carry" || this.phase === "release") &&
+          body.position.x < CraneMachine.chute - 6 && body.position.y < CraneMachine.chuteLip &&
+          Math.abs(body.position.x - this.x) < 55) {
+        letter.delivered = true;
+      }
       if (letter.delivered && body.position.x < CraneMachine.chute - 8 &&
           body.bounds.max.y >= CraneMachine.floor - 12) {
         if (!this.onAcquire(letter.character)) return;
         Matter.Composite.remove(this.world, body);
-        this.letters.splice(this.letters.indexOf(letter), 1);
+        this.letters.splice(index, 1);
       }
     }
   }
@@ -337,7 +286,7 @@ class CraneMachine {
 
   draw() {
     const ctx = this.context;
-    const { width, height, floor, chute } = CraneMachine;
+    const { width, height, floor, chute, chuteLip } = CraneMachine;
     const background = ctx.createLinearGradient(0, 0, 0, height);
     background.addColorStop(0, "#272645");
     background.addColorStop(1, "#15192d");
@@ -348,11 +297,11 @@ class CraneMachine {
       for (let x = 16; x < width; x += 24) ctx.fillRect(x, y, 2, 2);
     }
     ctx.fillStyle = "#100f23";
-    ctx.fillRect(0, 259, chute, floor - 259);
+    ctx.fillRect(0, chuteLip, chute, floor - chuteLip);
     ctx.fillStyle = "#80e4d5";
-    ctx.fillRect(chute - 6, 259, 12, floor - 259);
+    ctx.fillRect(chute - 6, chuteLip, 12, floor - chuteLip);
     ctx.fillStyle = "#33867f";
-    ctx.fillRect(chute + 2, 259, 4, floor - 259);
+    ctx.fillRect(chute + 2, chuteLip, 4, floor - chuteLip);
     ctx.fillStyle = "#393353";
     ctx.fillRect(0, floor, width, height - floor);
     ctx.fillStyle = "#baa6e4";
@@ -373,17 +322,15 @@ class CraneMachine {
       ctx.setLineDash([]);
     }
 
-    for (const { body, character, color, origin } of this.letters) {
+    for (const { body, color, origin, shape } of this.letters) {
       ctx.save();
       ctx.translate(body.position.x, body.position.y);
       ctx.rotate(body.angle);
-      ctx.font = CraneMachine.font;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#090817";
-      ctx.fillText(character, 32 - origin.x, 34 - origin.y);
+      ctx.translate(-origin.x, -origin.y);
+      ctx.beginPath();
+      for (const { x, y, w, h } of shape) ctx.rect(x, y, w, h);
       ctx.fillStyle = color;
-      ctx.fillText(character, 32 - origin.x, 32 - origin.y);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -398,19 +345,15 @@ class CraneMachine {
     ctx.roundRect(this.x - 24, 25, 48, 31, 9);
     ctx.fill();
 
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (const [start, joint, tip] of this.points) {
-      ctx.beginPath();
-      ctx.moveTo(start.x, start.y);
-      ctx.lineTo(joint.x, joint.y);
-      ctx.lineTo(tip.x, tip.y);
-      ctx.strokeStyle = "#221e39";
-      ctx.lineWidth = 15;
-      ctx.stroke();
-      ctx.strokeStyle = "#cebbef";
-      ctx.lineWidth = 9;
-      ctx.stroke();
+    ctx.fillStyle = "#cebbef";
+    for (const { body } of this.claws) {
+      for (const segment of body.parts.slice(1)) {
+        ctx.beginPath();
+        ctx.moveTo(segment.vertices[0].x, segment.vertices[0].y);
+        for (const vertex of segment.vertices.slice(1)) ctx.lineTo(vertex.x, vertex.y);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     ctx.fillStyle = "#f6f58e";
     ctx.beginPath();
