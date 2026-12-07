@@ -78,8 +78,25 @@ canvas { width: 100%; height: auto; display: block; background: #181932; }
   text-align: center; padding: clamp(24px, 6vw, 60px) 16px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 22px;
 }
-.tile-label { margin: 16px 0 8px; font-weight: 750; }
-#letters, #available-letters { justify-content: center; min-height: 40px; margin-bottom: 16px; }
+.composer-board { max-width: 580px; margin: 22px auto 0; }
+.composer-panel {
+  margin-bottom: 14px; padding: 15px 10px; border-radius: 14px;
+  background: #19172c; border: 1px solid var(--line);
+}
+.composer-panel h3 { margin: 0; font-size: 1rem; }
+.composer-panel p { margin: 8px 0; font-size: .875rem; }
+.composer-word { border-color: #8c7bad; }
+.composer-placeholder { padding: 10px; border: 1px dashed var(--line); border-radius: 9px; }
+#letters, #available-letters { justify-content: center; margin: 12px 0 0; }
+#available-letters { gap: clamp(3px, 1vw, 9px); }
+.word-letter { position: relative; padding-top: 9px; }
+.remove-letter {
+  position: absolute; right: -3px; top: 0; padding: 0;
+  width: 26px; min-height: 26px; border-radius: 50%;
+  display: grid; place-items: center; line-height: 1; font-size: 1rem;
+  color: #fff; background: #473863;
+}
+.composer-board #complete { min-width: 160px; margin-top: 4px; }
 .dictionary-credit { font-size: .8rem; }
 .dictionary-credit a { color: inherit; }
 .word { overflow-wrap: anywhere; font-size: clamp(2rem, 8vw, 4.5rem); color: var(--accent); }
@@ -87,8 +104,8 @@ canvas { width: 100%; height: auto; display: block; background: #181932; }
 #entries li { margin: 8px 0; padding: 10px; border-radius: 8px; background: #19172c; overflow-wrap: anywhere; }
 @media (max-width: 510px) {
   main { padding-inline: 10px; }
-  .stock-panel { padding-inline: 8px; gap: 6px; }
+  .stock-panel { padding-inline: 8px; gap: 6px; flex-wrap: wrap; }
   .control { padding-inline: 9px; }
   #machine-status { flex-basis: 100%; }
-  #finish { padding-inline: 10px; }
+  #finish { margin-left: auto; padding-inline: 10px; }
 }

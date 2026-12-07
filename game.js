@@ -109,6 +109,8 @@ function openComposer() {
   wordLetters = [];
   selected = null;
   dragged = null;
+  byId("composer-board").hidden = stock.length === 0;
+  byId("composer-empty").hidden = stock.length !== 0;
   renderLetters();
   show("compose");
 }
@@ -120,9 +122,6 @@ function swap(from, to) {
 }
 
 function renderLetters(focusIndex) {
-  byId("arrange-help").textContent = stock.length
-    ? "使いたい文字を選びます。選んだ文字はドラッグするか、2枚を順に選んで入れ替えられます。"
-    : "獲得した文字はありません。";
   const pool = available.map((character, index) => {
     const item = document.createElement("li");
     const button = document.createElement("button");
@@ -141,17 +140,25 @@ function renderLetters(focusIndex) {
     return item;
   });
   byId("available-letters").replaceChildren(...pool);
-  byId("unpick").disabled = selected === null;
+  byId("available-empty").hidden = available.length > 0;
+  byId("letters").hidden = wordLetters.length === 0;
+  byId("word-empty").hidden = wordLetters.length > 0;
+  byId("arrange-help").hidden = wordLetters.length === 0;
+  byId("arrange-help").textContent = wordLetters.length > 1
+    ? "順番を変えるときは文字を2つ順に押します。「×」で候補に戻せます。"
+    : "「×」で候補に戻せます。";
   byId("complete").disabled = wordLetters.length === 0;
   const items = wordLetters.map((character, index) => {
     const item = document.createElement("li");
+    item.className = "word-letter";
     const button = document.createElement("button");
     button.className = "tile filled";
     button.textContent = character;
     button.draggable = wordLetters.length > 1;
-    button.setAttribute("aria-label", (index + 1) + "番目の文字 " + character);
+    button.setAttribute("aria-label", (index + 1) + "番目の文字 " + character + "を並べ替える");
     button.setAttribute("aria-pressed", selected === index);
     button.addEventListener("click", () => {
+      if (wordLetters.length < 2) return;
       if (selected !== null && selected !== index) {
         swap(selected, index);
       } else {
@@ -180,7 +187,18 @@ function renderLetters(focusIndex) {
       dragged = null;
       document.querySelector("#letters .drag-over")?.classList.remove("drag-over");
     });
-    item.append(button);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-letter";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", (index + 1) + "番目の「" + character + "」を候補に戻す");
+    remove.addEventListener("click", () => {
+      available.push(wordLetters.splice(index, 1)[0]);
+      selected = null;
+      renderLetters();
+      byId("available-letters").lastElementChild?.firstElementChild.focus();
+    });
+    item.append(button, remove);
     return item;
   });
   byId("letters").replaceChildren(...items);
@@ -244,6 +262,7 @@ byId("home").addEventListener("click", event => {
 document.querySelectorAll(".back").forEach(button => button.addEventListener("click", showTitle));
 byId("start").addEventListener("click", startRound);
 byId("next").addEventListener("click", startRound);
+byId("retry").addEventListener("click", startRound);
 const rightButton = byId("right");
 let rightPointer = null;
 let rightKey = null;
@@ -292,13 +311,6 @@ rightButton.addEventListener("click", event => {
 });
 byId("shuffle").addEventListener("click", () => machine.scatter());
 byId("finish").addEventListener("click", openComposer);
-byId("unpick").addEventListener("click", () => {
-  if (selected === null) return;
-  available.push(wordLetters.splice(selected, 1)[0]);
-  selected = null;
-  renderLetters();
-  byId("available-letters").lastElementChild?.firstElementChild.focus();
-});
 byId("complete").addEventListener("click", completeWord);
 byId("open-collection").addEventListener("click", openCollection);
 byId("title-total").textContent = collection.length;
