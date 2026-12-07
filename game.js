@@ -35,7 +35,7 @@ function readCollection() {
 
 function show(id) {
   screens.forEach(screen => { screen.hidden = screen.id !== id; });
-  const target = byId(id).querySelector("h2, #start, #drop");
+  const target = byId(id).querySelector("h2, #start, #right");
   if (target && !target.disabled) target.focus();
 }
 
@@ -67,7 +67,6 @@ function updateStock() {
 
 function updateControls(phase) {
   byId("right").disabled = !["ready", "right", "edge"].includes(phase);
-  byId("drop").disabled = phase !== "ready" && phase !== "edge";
   byId("shuffle").disabled = phase !== "ready";
   byId("machine-status").textContent = statusText[phase];
 }
@@ -291,7 +290,6 @@ rightButton.addEventListener("click", event => {
   if (machine?.phase === "right") machine.stopRight();
   else machine?.moveRight();
 });
-byId("drop").addEventListener("click", () => machine.drop());
 byId("shuffle").addEventListener("click", () => machine.scatter());
 byId("finish").addEventListener("click", openComposer);
 byId("unpick").addEventListener("click", () => {
