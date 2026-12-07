@@ -89,10 +89,9 @@ canvas { width: 100%; height: auto; display: block; background: #181932; }
 .composer-placeholder { padding: 10px; border: 1px dashed var(--line); border-radius: 9px; }
 #letters, #available-letters { justify-content: center; margin: 12px 0 0; }
 #available-letters { gap: clamp(3px, 1vw, 9px); }
-.word-letter { position: relative; padding-top: 9px; }
+.word-letter { display: grid; justify-items: center; gap: 4px; }
 .remove-letter {
-  position: absolute; right: -3px; top: 0; padding: 0;
-  width: 26px; min-height: 26px; border-radius: 50%;
+  padding: 0; width: 25px; min-height: 26px; border-radius: 9px;
   display: grid; place-items: center; line-height: 1; font-size: 1rem;
   color: #fff; background: #473863;
 }
