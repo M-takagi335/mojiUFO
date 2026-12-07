@@ -10,6 +10,7 @@ class CraneMachine {
   static startX = 176;
   static endX = 751;
   static idleY = 94;
+  static pixelsPerMeter = 50;
   static palette = ["#ffb3c7", "#ffcf83", "#aaeadd", "#c9b6ff", "#f4f39a", "#a6d4ff"];
   static font = "900 54px Hiragana";
   static glyphs = new Map();
@@ -19,11 +20,7 @@ class CraneMachine {
     this.context = canvas.getContext("2d");
     this.onAcquire = onAcquire;
     this.onStatus = onStatus;
-    this.engine = Matter.Engine.create({
-      enableSleeping: true, positionIterations: 12, velocityIterations: 9,
-      constraintIterations: 4,
-    });
-    this.world = this.engine.world;
+    this.world = new planck.World(planck.Vec2(0, 24));
     this.letters = [];
     this.x = CraneMachine.startX;
     this.y = CraneMachine.idleY;
@@ -31,19 +28,32 @@ class CraneMachine {
     this.releaseSpread = 0;
     this.elapsed = 0;
     this.frame = this.frame.bind(this);
-    const wall = (x, y, w, h) => Matter.Bodies.rectangle(x, y, w, h, {
-      isStatic: true, friction: 0.55, restitution: 0,
-    });
-    const clawGroup = Matter.Body.nextGroup(true);
-    this.claws = [-1, 1].map(side => this.createClaw(side, clawGroup));
-    Matter.Composite.add(this.world, [
-      wall(400, CraneMachine.floor + 18, 840, 36),
-      wall(-13, 240, 26, 600), wall(813, 240, 26, 600),
-      wall(400, -232, 840, 20),
-      wall(CraneMachine.chute, (CraneMachine.chuteLip + CraneMachine.floor) / 2,
-        12, CraneMachine.floor - CraneMachine.chuteLip),
-      ...this.claws.flatMap(({ body, motors }) => [body, ...motors]),
-    ]);
+    const wall = (x, y, w, h) => {
+      this.world.createBody(this.physicsPoint(x, y))
+        .createFixture(this.physicsBox(w, h), { friction: 0.55 });
+    };
+    wall(400, CraneMachine.floor + 18, 840, 36);
+    wall(-13, 240, 26, 600);
+    wall(813, 240, 26, 600);
+    wall(400, -232, 840, 20);
+    wall(CraneMachine.chute, (CraneMachine.chuteLip + CraneMachine.floor) / 2,
+      12, CraneMachine.floor - CraneMachine.chuteLip);
+    this.carriage = this.world.createKinematicBody(this.physicsPoint(this.x, this.y));
+    this.claws = [-1, 1].map(side => this.createClaw(side));
+  }
+
+  physicsPoint(x, y) {
+    return planck.Vec2(x / CraneMachine.pixelsPerMeter, y / CraneMachine.pixelsPerMeter);
+  }
+
+  physicsBox(width, height, center, angle) {
+    const scale = 2 * CraneMachine.pixelsPerMeter;
+    return planck.Box(width / scale, height / scale, center, angle);
+  }
+
+  position(body) {
+    const { x, y } = body.getPosition();
+    return { x: x * CraneMachine.pixelsPerMeter, y: y * CraneMachine.pixelsPerMeter };
   }
 
   static glyph(character) {
@@ -92,18 +102,24 @@ class CraneMachine {
 
   start(characters) {
     this.letters = characters.map((character, i) => {
-      const parts = CraneMachine.glyph(character).map(({ x, y, w, h }) =>
-        Matter.Bodies.rectangle(x + w / 2, y + h / 2, w, h));
-      const body = Matter.Body.create({
-        parts, friction: 0.55, frictionStatic: 0.75, frictionAir: 0.014,
-        restitution: 0.06, sleepThreshold: 38,
-      });
+      const shape = CraneMachine.glyph(character);
+      const body = this.world.createDynamicBody({ linearDamping: 0.35, angularDamping: 0.45 });
+      const area = shape.reduce((sum, { w, h }) => sum + w * h, 0);
+      const origin = shape.reduce((center, { x, y, w, h }) => ({
+        x: center.x + (x + w / 2) * w * h / area,
+        y: center.y + (y + h / 2) * w * h / area,
+      }), { x: 0, y: 0 });
+      for (const { x, y, w, h } of shape) {
+        const center = this.physicsPoint(x + w / 2 - origin.x, y + h / 2 - origin.y);
+        body.createFixture(this.physicsBox(w, h, center), {
+          density: 1.1, friction: 0.59, restitution: 0.04,
+        });
+      }
       return {
         character, body, color: CraneMachine.palette[i % CraneMachine.palette.length],
-        origin: { ...body.position }, shape: CraneMachine.glyph(character), delivered: false,
+        origin, shape, delivered: false,
       };
     });
-    Matter.Composite.add(this.world, this.letters.map(({ body }) => body));
     this.scatter();
     this.lastTime = null;
     this.accumulator = 0;
@@ -134,16 +150,14 @@ class CraneMachine {
     order.forEach((letter, i) => {
       const { body } = letter;
       letter.delivered = false;
-      Matter.Sleeping.set(body, false);
-      Matter.Body.setPosition(body, {
-        x: 179 + (i % 10) * 64 + Math.random() * 18,
-        y: 365 - Math.floor(i / 10) * 78 + Math.random() * 30,
-      });
-      Matter.Body.setAngle(body, (Math.random() - 0.5) * 1.6);
-      Matter.Body.setVelocity(body, { x: 0, y: 0 });
-      Matter.Body.setAngularVelocity(body, 0);
+      const x = 179 + (i % 10) * 64 + Math.random() * 18;
+      const y = 365 - Math.floor(i / 10) * 78 + Math.random() * 30;
+      body.setTransform(this.physicsPoint(x, y), (Math.random() - 0.5) * 1.6);
+      body.setLinearVelocity(planck.Vec2(0, 0));
+      body.setAngularVelocity(0);
+      body.setAwake(true);
     });
-    this.updateClaws(true);
+    this.resetClaws();
     this.setPhase("settling");
   }
 
@@ -167,58 +181,79 @@ class CraneMachine {
 
   drop() {
     if (!this.canDrop()) return;
-    const strokes = this.letters.flatMap(({ body }) => body.parts.slice(1));
-    const probe = Matter.Bodies.rectangle(this.x, 327, 42, 324);
-    const top = Matter.Query.collides(probe, strokes).reduce((highest, collision) => {
-      const part = collision.bodyA === probe ? collision.bodyB : collision.bodyA;
-      return Math.min(highest, part.bounds.min.y);
-    }, CraneMachine.floor);
+    let top = CraneMachine.floor;
+    const letters = new Set(this.letters.map(({ body }) => body));
+    for (const offset of [-20, -10, 0, 10, 20]) {
+      const x = this.x + offset;
+      this.world.rayCast(this.physicsPoint(x, 165), this.physicsPoint(x, CraneMachine.floor),
+        (fixture, point, _normal, fraction) => {
+          if (!letters.has(fixture.getBody())) return -1;
+          top = Math.min(top, point.y * CraneMachine.pixelsPerMeter);
+          return fraction;
+        });
+    }
     this.depth = Math.max(155, Math.min(437, top - 25));
     this.setPhase("down");
   }
 
-  createClaw(side, collisionGroup) {
+  createClaw(side) {
     const points = [{ x: 0, y: 0 }, { x: side * 14, y: 38 }, { x: side * -11, y: 51 }];
-    const parts = points.slice(1).map((end, index) => {
+    const body = this.world.createDynamicBody({ angularDamping: 2, allowSleep: false });
+    const segments = points.slice(1).map((end, index) => {
       const start = points[index];
       const dx = end.x - start.x;
       const dy = end.y - start.y;
-      return Matter.Bodies.rectangle((start.x + end.x) / 2, (start.y + end.y) / 2,
-        Math.hypot(dx, dy) + 5, 10, {
-          angle: Math.atan2(dy, dx), chamfer: { radius: 3 },
-        });
+      const x = (start.x + end.x) / 2;
+      const y = (start.y + end.y) / 2;
+      const angle = Math.atan2(dy, dx);
+      const width = Math.hypot(dx, dy) + 5;
+      const height = 10;
+      body.createFixture(this.physicsBox(width, height, this.physicsPoint(x, y), angle), {
+        density: 3, friction: 1.1, filterGroupIndex: -1,
+      });
+      return { x, y, width, height, angle };
     });
-    const body = Matter.Body.create({
-      parts, friction: 0.95, frictionStatic: 1.4, frictionAir: 0.12,
-      density: 0.008, sleepThreshold: Infinity, collisionFilter: { group: collisionGroup },
-    });
-    const origin = { ...body.position };
-    // Both actuators drive the jaw only. Letters interact with it through contacts.
-    const motors = [points[0], points[2]].map((point, index) => Matter.Constraint.create({
-      pointA: { ...point }, bodyB: body, pointB: Matter.Vector.sub(point, origin),
-      length: 0, stiffness: index === 0 ? 0.83 : 0.55, damping: 0.16,
-    }));
-    return { side, body, origin, motors, points };
+    const hinge = this.physicsPoint(side * 16, 6);
+    const motor = this.world.createJoint(new planck.RevoluteJoint({
+      localAnchorA: hinge, localAnchorB: planck.Vec2(0, 0), referenceAngle: 0,
+      enableMotor: true, maxMotorTorque: 2.6,
+    }, this.carriage, body));
+    return { side, body, motor, segments };
   }
 
-  updateClaws(reset = false) {
-    for (const { side, body, origin, motors, points } of this.claws) {
-      // At the wider chute the pivots separate, leaving a clear gap from hinge to tip.
-      const hinge = {
-        x: this.x + side * (16 + 2 * this.releaseSpread),
-        y: this.y + 6,
-      };
+  resetClaws() {
+    this.carriage.setTransform(this.physicsPoint(this.x, this.y), 0);
+    this.carriage.setLinearVelocity(planck.Vec2(0, 0));
+    for (const { side, body } of this.claws) {
+      body.setTransform(this.physicsPoint(this.x + side * 16, this.y + 6), -side * 0.63);
+      body.setLinearVelocity(planck.Vec2(0, 0));
+      body.setAngularVelocity(0);
+    }
+  }
+
+  driveClaws(seconds) {
+    const position = this.position(this.carriage);
+    this.carriage.setLinearVelocity(this.physicsPoint(
+      (this.x - position.x) / seconds, (this.y - position.y) / seconds));
+    for (const { side, motor } of this.claws) {
       const angle = -side * (this.openness * 0.63 + this.releaseSpread * 0.57);
-      const target = point => Matter.Vector.add(hinge, Matter.Vector.rotate(point, angle));
-      motors[0].pointA = hinge;
-      motors[1].pointA = target(points[2]);
-      if (reset) {
-        Matter.Body.setAngle(body, angle);
-        Matter.Body.setPosition(body, target(origin));
-        Matter.Body.setVelocity(body, { x: 0, y: 0 });
-        Matter.Body.setAngularVelocity(body, 0);
+      const error = angle - motor.getJointAngle();
+      motor.setMotorSpeed(Math.max(-5, Math.min(5, error * 22)));
+    }
+  }
+
+  insideChute({ body, origin, shape }) {
+    const { chute, chuteLip, pixelsPerMeter } = CraneMachine;
+    for (const { x, y, w, h } of shape) {
+      const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+      for (const [px, py] of corners) {
+        const point = body.getWorldPoint(this.physicsPoint(px - origin.x, py - origin.y));
+        if (point.x * pixelsPerMeter > chute - 5 || point.y * pixelsPerMeter < chuteLip + 6) {
+          return false;
+        }
       }
     }
+    return true;
   }
 
   step(seconds) {
@@ -269,27 +304,26 @@ class CraneMachine {
         if (this.y === idleY) this.x = Math.min(CraneMachine.startX, this.x + 290 * seconds);
         if (this.x === CraneMachine.startX) {
           const chuteBusy = this.letters.some(({ delivered, body }) =>
-            delivered && body.position.x < CraneMachine.chute - 8);
+            delivered && this.position(body).x < CraneMachine.chute - 8);
           if (!chuteBusy || this.elapsed > 1.6) this.setPhase("ready");
         }
         break;
     }
-    this.updateClaws();
-    Matter.Engine.update(this.engine, seconds * 1000);
+    this.driveClaws(seconds);
+    this.world.step(seconds, 10, 5);
     for (let index = this.letters.length - 1; index >= 0; index--) {
       const letter = this.letters[index];
       const { body } = letter;
+      const { x, y } = this.position(body);
       // Only a letter carried over the divider during a transfer can enter the chute.
       if ((this.phase === "carry" || this.phase === "release") &&
-          body.position.x < CraneMachine.chute - 6 && body.position.y < CraneMachine.chuteLip &&
-          Math.abs(body.position.x - this.x) < 55) {
+          x < CraneMachine.chute - 6 && y < CraneMachine.chuteLip && Math.abs(x - this.x) < 55) {
         letter.delivered = true;
       }
       // Register the glyph once its entire outline has crossed the opening.
-      if (letter.delivered && body.bounds.max.x <= CraneMachine.chute - 5 &&
-          body.bounds.min.y >= CraneMachine.chuteLip + 6) {
+      if (letter.delivered && this.insideChute(letter)) {
         if (!this.onAcquire(letter.character)) return;
-        Matter.Composite.remove(this.world, body);
+        this.world.destroyBody(body);
         this.letters.splice(index, 1);
       }
     }
@@ -348,9 +382,10 @@ class CraneMachine {
     }
 
     for (const { body, color, origin, shape } of this.letters) {
+      const { x, y } = this.position(body);
       ctx.save();
-      ctx.translate(body.position.x, body.position.y);
-      ctx.rotate(body.angle);
+      ctx.translate(x, y);
+      ctx.rotate(body.getAngle());
       ctx.translate(-origin.x, -origin.y);
       ctx.beginPath();
       for (const { x, y, w, h } of shape) ctx.rect(x, y, w, h);
@@ -371,14 +406,19 @@ class CraneMachine {
     ctx.fill();
 
     ctx.fillStyle = "#cebbef";
-    for (const { body } of this.claws) {
-      for (const segment of body.parts.slice(1)) {
-        ctx.beginPath();
-        ctx.moveTo(segment.vertices[0].x, segment.vertices[0].y);
-        for (const vertex of segment.vertices.slice(1)) ctx.lineTo(vertex.x, vertex.y);
-        ctx.closePath();
-        ctx.fill();
+    for (const { body, segments } of this.claws) {
+      const { x, y } = this.position(body);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(body.getAngle());
+      for (const segment of segments) {
+        ctx.save();
+        ctx.translate(segment.x, segment.y);
+        ctx.rotate(segment.angle);
+        ctx.fillRect(-segment.width / 2, -segment.height / 2, segment.width, segment.height);
+        ctx.restore();
       }
+      ctx.restore();
     }
     ctx.fillStyle = "#f6f58e";
     ctx.beginPath();
