@@ -163,12 +163,12 @@ class CraneMachine {
   drop() {
     if (!this.canDrop()) return;
     const strokes = this.letters.flatMap(({ body }) => body.parts.slice(1));
-    const probe = Matter.Bodies.rectangle(this.x, 327, 62, 324);
+    const probe = Matter.Bodies.rectangle(this.x, 327, 42, 324);
     const top = Matter.Query.collides(probe, strokes).reduce((highest, collision) => {
       const part = collision.bodyA === probe ? collision.bodyB : collision.bodyA;
       return Math.min(highest, part.bounds.min.y);
     }, CraneMachine.floor);
-    this.depth = Math.max(155, Math.min(437, top - 26));
+    this.depth = Math.max(155, Math.min(437, top - 25));
     this.setPhase("down");
   }
 
